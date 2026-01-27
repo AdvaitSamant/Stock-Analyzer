@@ -2,6 +2,7 @@ import streamlit as st
 import yfinance as yf
 import pandas as pd 
 from openai import OpenAI
+import praw
 
 def calculate_technical_indicators(df):
     df = df.copy()  # Create a copy
@@ -200,6 +201,110 @@ def get_ai_analysis(ticker, tech_data, stock_info):
     except Exception as e:
         return f"Error: {e}"
 
+# Reddit Scraper
+def reddit_posts(ticker):
+    stock = ticker.replace(".NS", "")
+    reddit_read_only = praw.Reddit(
+        client_id = st.secrets["REDDIT_CLIENT_ID"],
+        client_secret = st.secrets["REDDIT_CLIENT_SECRET"],
+        user_agent = "redscraper"
+    )
+    results = []
+    limit = 30
+    subreddit = reddit_read_only.subreddit("indianstockmarket")
+    for post in subreddit.search(query = stock, sort = "new", limit = limit):
+        results.append({"title": post.title,
+                        "score": post.score,
+                        "url": post.url,
+                        "comments": post.num_comments,
+                        "created": post.created_utc})
+        
+    return results
+
+def get_reddit_ai_analysis(ticker, reddit_posts):
+    if not reddit_posts:
+        return "No significant Reddit discussion found for this stock."
+
+    # Prepare a compact text summary for the AI
+    reddit_text = ""
+    for post in reddit_posts[:10]:  # limit to avoid token explosion
+        reddit_text += f"- {post['title']} (Score: {post['score']}, Comments: {post['comments']})\n"
+
+    prompt = f"""
+    You are a professional financial sentiment analyst specializing in the Indian equity markets.
+
+    Analyze public Reddit discussions related to the Indian stock {ticker}, sourced from the subreddit r/IndianStockMarket.
+    Base your analysis strictly on the content provided below.
+
+    REDDIT DISCUSSION DATA:
+    {reddit_text}
+
+    ANALYSIS REQUIREMENTS:
+
+    1. Overall Sentiment Assessment  
+    - Classify the prevailing sentiment as Bullish, Bearish, or Neutral.
+    - Briefly justify the classification using observable discussion patterns.
+
+    2. Key Positive Factors (Reasons to Consider Buying)  
+    - Present concise, non-repetitive bullet points.
+    - Include only factors supported by multiple Reddit discussions.
+    - Avoid speculation or unverified claims.
+
+    3. Key Risk Factors (Reasons for Caution or Avoidance)  
+    - Present concise, non-repetitive bullet points.
+    - Highlight concerns such as valuation, governance, earnings risk, macro exposure, or excessive retail hype.
+    - Exclude duplicate or overlapping points.
+
+    4. Behavioral Signals  
+    - Identify signs of retail speculation, herd behavior, panic, or excessive optimism, if present.
+    - Clearly state whether discussion appears fundamentally driven or sentiment-driven.
+
+    5. Alignment With Technical Analysis  
+    - State whether Reddit sentiment supports, contradicts, or is neutral relative to technical indicators (RSI, trend direction).
+    - Provide a short, objective explanation.
+
+    FORMATTING AND STYLE RULES:
+
+    - Use clear section headings.
+    - Use bullet points where appropriate.
+    - Maintain a strictly professional, neutral, and analytical tone.
+    - Avoid casual language, slang, or emotional expressions.
+    - Ensure relevance to the Indian stock market context.
+    - Do not repeat points across sections.
+
+    OUTPUT FORMAT (STRICT):
+
+    Reddit Sentiment Summary for {ticker}
+    (DO NOT BREAK THIS FORMAT)
+    Overall Sentiment:
+    - <Bullish / Bearish / Neutral>
+    - <1–2 line justification>
+    (Space here for clarity)
+    Positive Factors:
+    - Point 1
+    - Point 2
+    (Space here for clarity)
+    Risk Factors:
+    - Point 1
+    - Point 2
+    (Space here for clarity)
+    Behavioral Observations:
+    - <Concise observation>
+    (Space here for clarity)
+    Sentiment vs Technical Indicators:
+    - <Support / Contradict / Neutral>
+    - <Brief explanation>
+    """ 
+
+    try:
+        completion = client.chat.completions.create(
+            model="liquid/lfm-2.5-1.2b-thinking:free",
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return completion.choices[0].message.content
+    except Exception as e:
+        return f"Reddit AI Analysis Error: {e}"
+
 # --- 3. MAIN UI LAYOUT ---
 
 st.header("Indian Stock Market Analysis")
@@ -289,10 +394,25 @@ if analyze_btn:
                 st.divider() # Separation Line
 
                 # --- SECTION 3: AI MEMO ---
-                st.subheader("Analyst Memo")
+                st.subheader("Stock Analyst Memo")
                 
                 with st.spinner("Compiling analysis..."):
                     ai_response = get_ai_analysis(symbol, metrics, info)
+                    
+                    # Wrap AI response in the styled box
+                    st.markdown(f"""
+                        <div class="ai-box">
+                            {ai_response}
+                        </div>
+                    """, unsafe_allow_html=True)
+               
+                st.divider()
+
+                st.subheader("Reddit Analyst Memo")
+                
+                with st.spinner("Compiling analysis..."):
+                    reddit_data = reddit_posts(symbol)
+                    ai_response = get_reddit_ai_analysis(symbol, reddit_data)
                     
                     # Wrap AI response in the styled box
                     st.markdown(f"""
