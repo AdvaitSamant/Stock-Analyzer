@@ -3,6 +3,7 @@ import yfinance as yf
 import pandas as pd 
 from openai import OpenAI
 import praw
+from gnews import GNews
 
 def calculate_technical_indicators(df):
     df = df.copy()  # Create a copy
@@ -82,12 +83,6 @@ def get_ai_analysis(ticker, tech_data, stock_info):
         return completion.choices[0].message.content
     except Exception as e:
         return f"Error connecting to OpenRouter: {e}"
-    
-
-import streamlit as st
-import yfinance as yf
-import pandas as pd
-from openai import OpenAI
 
 # --- 1. CONFIGURATION & SETUP ---
 st.set_page_config(page_title="Indian Stock Analyst", layout="wide")
@@ -275,7 +270,7 @@ def get_reddit_ai_analysis(ticker, reddit_posts):
     OUTPUT FORMAT (STRICT):
 
     Reddit Sentiment Summary for {ticker}
-    (DO NOT BREAK THIS FORMAT)
+    
     Overall Sentiment:
     - <Bullish / Bearish / Neutral>
     - <1–2 line justification>
@@ -304,6 +299,194 @@ def get_reddit_ai_analysis(ticker, reddit_posts):
         return completion.choices[0].message.content
     except Exception as e:
         return f"Reddit AI Analysis Error: {e}"
+    
+def get_stock_news_urls(ticker, max_results=30):
+    google_news = GNews(language='en', country='IN', max_results=max_results)
+    stock = ticker.replace(".NS", "")
+    news_items = google_news.get_news(stock)
+
+    return news_items
+
+def get_news_ai_analysis(ticker, news_articles_text):
+    """
+    Performs AI-driven news analysis for an Indian stock
+    using extracted article content.
+    """
+
+    if not news_articles_text.strip():
+        return "No relevant news articles available for analysis."
+
+    prompt = f"""
+    You are a professional equity research analyst specializing in the Indian stock market.
+
+    Analyze the following verified news articles related to the Indian stock {ticker}.
+    Base your analysis strictly on the information provided below.
+    Do not introduce assumptions or external data.
+
+    NEWS ARTICLES:
+    {news_articles_text}
+
+    ANALYSIS REQUIREMENTS:
+
+    1. News Sentiment Overview
+    - Classify the overall sentiment as Positive, Negative, or Neutral.
+    - Justify briefly based on recurring themes in the news.
+
+    2. Key Positive Developments (Reasons to Consider Buying)
+    - Provide concise, non-repetitive bullet points.
+    - Include only material developments such as earnings, expansion, regulatory relief, order wins, or strategic initiatives.
+
+    3. Key Risks and Concerns (Reasons for Caution)
+    - Provide concise, non-repetitive bullet points.
+    - Highlight risks such as earnings pressure, regulatory issues, macroeconomic exposure, sectoral headwinds, or governance concerns.
+
+    4. Market Impact Assessment
+    - Indicate whether the news flow is likely to have a Short-Term Impact, Long-Term Impact, or Limited Impact on the stock.
+    - Briefly explain why.
+
+    5. Alignment With Technical Indicators
+    - State whether the news sentiment supports, contradicts, or is neutral relative to prevailing technical trends.
+    - Keep this assessment objective and concise.
+
+    FORMAT AND STYLE RULES:
+    - Use clear section headings.
+    - Use bullet points where appropriate.
+    - Maintain a strictly professional and analytical tone.
+    - Avoid casual language, speculation, or hype.
+    - Ensure relevance to the Indian equity market.
+    - Do not repeat points across sections.
+
+    OUTPUT FORMAT (STRICT):
+
+    News Analysis Summary for {ticker}
+
+    1. Overall News Sentiment:
+    - <Positive / Negative / Neutral>
+    - <1–2 line justification>
+
+    2. Positive Factors:
+    - Point 1
+    - Point 2
+
+    3. Risk Factors:
+    - Point 1
+    - Point 2
+
+    4. Market Impact:
+    - <Short-Term / Long-Term / Limited>
+    - <Brief explanation>
+
+    5. News vs Technical Indicators:
+    - <Support / Contradict / Neutral>
+    - <Brief explanation>
+    """
+
+    try:
+        completion = client.chat.completions.create(
+            model="liquid/lfm-2.5-1.2b-thinking:free",
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return completion.choices[0].message.content
+
+    except Exception as e:
+        return f"News AI Analysis Error: {e}"
+
+def get_final_ai_summary(ticker, technical_memo, reddit_memo, news_memo):
+    """
+    Aggregates Technical, Reddit, and News AI analyses
+    into a single final investment summary.
+    """
+
+    prompt = f"""
+    You are a senior equity research strategist specializing in Indian stock markets.
+
+    You are provided with three independent analyst reports for the Indian stock {ticker}:
+    1. Technical & Fundamental Analysis
+    2. Reddit Sentiment Analysis
+    3. News-Based Analysis
+
+    Your task is to synthesize these perspectives into a single, coherent investment summary.
+    Do NOT introduce new data or assumptions.
+    Base your conclusions strictly on the inputs provided.
+
+    TECHNICAL & FUNDAMENTAL ANALYST MEMO:
+    {technical_memo}
+
+    REDDIT SENTIMENT ANALYST MEMO:
+    {reddit_memo}
+
+    NEWS ANALYST MEMO:
+    {news_memo}
+
+    ANALYSIS REQUIREMENTS:
+
+    1. Signal Summary
+    - Briefly summarize what each source indicates (technical, Reddit, news).
+    - Identify areas of agreement or disagreement.
+
+    2. Positive Considerations
+    - List concise, non-repetitive reasons supporting a positive outlook.
+    - Include only points corroborated by at least one analysis source.
+
+    3. Risk Considerations
+    - List concise, non-repetitive risks or concerns.
+    - Highlight conflicts between sentiment, news, and technical indicators if any.
+
+    4. Signal Alignment Assessment
+    - State whether signals are Aligned, Partially Aligned, or Conflicting.
+    - Briefly explain why.
+
+    5. Final Investment View
+    - Provide a single verdict: BUY, HOLD, or AVOID.
+    - Assign a confidence level: High / Medium / Low.
+    - Justify the verdict objectively.
+
+    STYLE AND FORMAT RULES:
+    - Maintain a strictly professional and neutral tone.
+    - Use clear section headings.
+    - Use bullet points where appropriate.
+    - Avoid repetition across sections.
+    - Ensure relevance to the Indian equity market.
+    - Do not use casual language or speculation.
+
+    OUTPUT FORMAT (STRICT):
+
+    Final Investment Summary for {ticker}
+
+    1. Signal Overview:
+    - Technical Analysis: <Brief summary>
+    - Reddit Sentiment: <Brief summary>
+    - News Analysis: <Brief summary>
+
+    2. Positive Factors:
+    - Point 1
+    - Point 2
+
+    3. Risk Factors:
+    - Point 1
+    - Point 2
+
+    4. Signal Alignment:
+    - <Aligned / Partially Aligned / Conflicting>
+    - <Brief explanation>
+
+    5. Final Verdict:
+    - Recommendation: <BUY / HOLD / AVOID>
+    - Confidence Level: <High / Medium / Low>
+    - Rationale: <2–3 concise lines>
+    """
+
+    try:
+        completion = client.chat.completions.create(
+            model="liquid/lfm-2.5-1.2b-thinking:free",
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return completion.choices[0].message.content
+
+    except Exception as e:
+        return f"Final AI Summary Error: {e}"
+
+
 
 # --- 3. MAIN UI LAYOUT ---
 
@@ -418,6 +601,41 @@ if analyze_btn:
                     st.markdown(f"""
                         <div class="ai-box">
                             {ai_response}
+                        </div>
+                    """, unsafe_allow_html=True)
+                
+                st.divider()
+                st.subheader("News Analyst Memo")
+
+                with st.spinner("Compiling analysis..."):
+                    news_items = get_stock_news_urls(symbol, max_results=20)
+                    news_text = ""
+                    for item in news_items:
+                        news_text += f"{item['title']}\n{item['description']}\n\n"
+                    
+                    ai_response = get_news_ai_analysis(symbol, news_text)
+                    
+                    # Wrap AI response in the styled box
+                    st.markdown(f"""
+                        <div class="ai-box">
+                            {ai_response}
+                        </div>
+                    """, unsafe_allow_html=True)
+                
+                st.divider()
+                st.subheader("Final Investment Summary")
+
+                with st.spinner("Compiling final summary..."):
+                    tech_memo = get_ai_analysis(symbol, metrics, info)
+                    reddit_memo = get_reddit_ai_analysis(symbol, reddit_data)
+                    news_memo = get_news_ai_analysis(symbol, news_text)
+                    
+                    final_summary = get_final_ai_summary(symbol, tech_memo, reddit_memo, news_memo)
+                    
+                    # Wrap AI response in the styled box
+                    st.markdown(f"""
+                        <div class="ai-box">
+                            {final_summary}
                         </div>
                     """, unsafe_allow_html=True)
 
